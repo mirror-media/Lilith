@@ -7,6 +7,7 @@ const {
   PREVIEW_SERVER_PATH,
   DASHBOARD_SERVER_ORIGIN,
   DASHBOARD_SERVER_PATH,
+  DASHBOARD_SERVER_USE_ID_TOKEN,
   TRAFFIC_DASHBOARD_ENABLED,
   DATABASE_PROVIDER,
   DATABASE_URL,
@@ -66,6 +67,7 @@ export default {
       DASHBOARD_SERVER_ORIGIN ||
       'https://traffic-analytics-web-dev-151209114015.asia-east1.run.app',
     path: DASHBOARD_SERVER_PATH || '/dashboard',
+    useIdToken: DASHBOARD_SERVER_USE_ID_TOKEN?.toLowerCase() === 'true',
   },
   trafficDashboardEnabled: TRAFFIC_DASHBOARD_ENABLED?.toLowerCase() === 'true',
   database: {
