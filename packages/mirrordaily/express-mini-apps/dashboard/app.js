@@ -80,12 +80,14 @@ export function createDashboardMiniApp({ dashboardServer, keystoneContext }) {
     : null
 
   /**
-   *  Authenticate to the dashboard service as this CMS
+   *  Drop the CMS session and authenticate to the dashboard service as this CMS
    *  @param {express.Request} req
    *  @param {express.Response} res
    *  @param {express.NextFunction} next
    */
   const idTokenMw = async (req, res, next) => {
+    // The dashboard never reads the CMS session, so keep it out of the hop.
+    delete req.headers.cookie
     if (!getIdToken) {
       return next()
     }
