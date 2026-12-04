@@ -5,6 +5,27 @@ import { createProxyMiddleware } from 'http-proxy-middleware'
 const METADATA_IDENTITY_URL =
   'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity'
 const REFRESH_BEFORE_EXPIRY_MS = 5 * 60 * 1000
+// Margin so a reused token does not expire on its way to the dashboard.
+const EXPIRY_MARGIN_MS = 10 * 1000
+
+/**
+ *  @param {string} audience
+ *  @returns {Promise<{ token: string, expiresAt: number }>}
+ */
+async function fetchIdToken(audience) {
+  const res = await fetch(
+    `${METADATA_IDENTITY_URL}?audience=${encodeURIComponent(audience)}`,
+    { headers: { 'Metadata-Flavor': 'Google' } }
+  )
+  if (!res.ok) {
+    throw new Error(`metadata server responded ${res.status}`)
+  }
+  const token = (await res.text()).trim()
+  const payload = JSON.parse(
+    Buffer.from(token.split('.')[1], 'base64url').toString()
+  )
+  return { token, expiresAt: payload.exp * 1000 }
+}
 
 /**
  *  Returns a function that resolves to a Google-signed ID token for the
@@ -20,19 +41,21 @@ export function createIdTokenProvider(audience) {
     if (token && Date.now() < expiresAt - REFRESH_BEFORE_EXPIRY_MS) {
       return token
     }
-    const res = await fetch(
-      `${METADATA_IDENTITY_URL}?audience=${encodeURIComponent(audience)}`,
-      { headers: { 'Metadata-Flavor': 'Google' } }
-    )
-    if (!res.ok) {
-      throw new Error(`metadata server responded ${res.status}`)
+    try {
+      const fresh = await fetchIdToken(audience)
+      token = fresh.token
+      expiresAt = fresh.expiresAt
+    } catch (err) {
+      // A failed refresh is retried on the next request; until the current
+      // token really expires it is still good to use.
+      if (!token || Date.now() >= expiresAt - EXPIRY_MARGIN_MS) {
+        throw err
+      }
+      console.warn(
+        '[DASHBOARD] Failed to refresh ID token, reusing the current one:',
+        err.message
+      )
     }
-    const fresh = (await res.text()).trim()
-    const payload = JSON.parse(
-      Buffer.from(fresh.split('.')[1], 'base64url').toString()
-    )
-    token = fresh
-    expiresAt = payload.exp * 1000
     return token
   }
 }
