@@ -1214,8 +1214,8 @@ type Post {
   updateTimeStamp: Boolean
   pv: Int
   preview: JSON
-  notYahoo: Boolean
-  notLine: Boolean
+  notExternalFeed: Boolean
+  notPartnerCms: Boolean
   isFeatured: Boolean
   isAdvertised: Boolean
   hiddenAdvertised: Boolean
@@ -1276,8 +1276,8 @@ input PostWhereInput {
   state: StringNullableFilter
   publishedDate: DateTimeFilter
   pv: IntNullableFilter
-  notYahoo: BooleanFilter
-  notLine: BooleanFilter
+  notExternalFeed: BooleanFilter
+  notPartnerCms: BooleanFilter
   isFeatured: BooleanFilter
   isAdvertised: BooleanFilter
   hiddenAdvertised: BooleanFilter
@@ -1321,8 +1321,8 @@ input PostOrderByInput {
   publishedDate: OrderDirection
   updateTimeStamp: OrderDirection
   pv: OrderDirection
-  notYahoo: OrderDirection
-  notLine: OrderDirection
+  notExternalFeed: OrderDirection
+  notPartnerCms: OrderDirection
   isFeatured: OrderDirection
   isAdvertised: OrderDirection
   hiddenAdvertised: OrderDirection
@@ -1380,8 +1380,8 @@ input PostUpdateInput {
   publishedDate: DateTime
   updateTimeStamp: Boolean
   pv: Int
-  notYahoo: Boolean
-  notLine: Boolean
+  notExternalFeed: Boolean
+  notPartnerCms: Boolean
   isFeatured: Boolean
   isAdvertised: Boolean
   hiddenAdvertised: Boolean
@@ -1483,8 +1483,8 @@ input PostCreateInput {
   publishedDate: DateTime
   updateTimeStamp: Boolean
   pv: Int
-  notYahoo: Boolean
-  notLine: Boolean
+  notExternalFeed: Boolean
+  notPartnerCms: Boolean
   isFeatured: Boolean
   isAdvertised: Boolean
   hiddenAdvertised: Boolean
@@ -1847,6 +1847,7 @@ type Topic {
   og_description: String
   og_image: Photo
   type: String
+  groupTags: JSON
   tags(where: TagWhereInput! = {}, orderBy: [TagOrderByInput!]! = [], take: Int, skip: Int! = 0, cursor: TagWhereUniqueInput): [Tag!]
   tagsCount(where: TagWhereInput! = {}): Int
   posts(where: PostWhereInput! = {}, orderBy: [PostOrderByInput!]! = [], take: Int, skip: Int! = 0, cursor: PostWhereUniqueInput): [Post!]
@@ -1954,6 +1955,7 @@ input TopicUpdateInput {
   og_description: String
   og_image: PhotoRelateToOneForUpdateInput
   type: String
+  groupTags: JSON
   tags: TagRelateToManyForUpdateInput
   posts: PostRelateToManyForUpdateInput
   externals: ExternalRelateToManyForUpdateInput
@@ -2000,6 +2002,7 @@ input TopicCreateInput {
   og_description: String
   og_image: PhotoRelateToOneForCreateInput
   type: String
+  groupTags: JSON
   tags: TagRelateToManyForCreateInput
   posts: PostRelateToManyForCreateInput
   externals: ExternalRelateToManyForCreateInput
