@@ -8,7 +8,9 @@
     "start-http2-proxy-server": "node http2-proxy-server",
     "db-migrate": "keystone prisma migrate deploy",
     "build": "keystone build",
-    "postinstall": "test -n \"$WINDOWS_ONLY\" || patch-package && keystone postinstall --fix"
+    "postinstall": "test -n \"$WINDOWS_ONLY\" || patch-package && keystone postinstall --fix",
+    "test:mcp": "node --test mcp/mcp.test.cjs",
+    "mcp:cleanup": "node scripts/mcp-cleanup.cjs"
   },
   "repository": {
     "type": "git",
@@ -35,6 +37,7 @@
     "**/react-dom": "18.2.0"
   },
   "devDependencies": {
-    "typescript": "^4.7.4"
+    "typescript": "^4.7.4",
+    "esbuild": "^0.17.0"
   }
 }

@@ -6,7 +6,12 @@ import envVar from './environment-variables'
 import express, { Request, Response, NextFunction } from 'express'
 import { createAuth } from '@keystone-6/auth'
 import { statelessSessions } from '@keystone-6/core/session'
-import { withGoogleAuth } from '@mirrormedia/lilith-google-auth'
+import { mountReadrMcp } from './mcp'
+import {
+  createReadrSessionAuth,
+  assertSecureSessionSecret,
+} from './mcp/session'
+import type { CommonContext } from './mcp/auth'
 
 const { withAuth } = createAuth({
   listKey: 'User',
@@ -23,7 +28,35 @@ const { withAuth } = createAuth({
         },
 })
 
-const session = statelessSessions(appConfig.session)
+const { session, withReadrGoogleAuth } = createReadrSessionAuth(
+  statelessSessions({
+    ...appConfig.session,
+    secure: envVar.googleAuth.isEnabled
+      ? envVar.googleAuth.callbackUrl.startsWith('https://')
+      : process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+  })
+)
+if (
+  envVar.mcp.enabled &&
+  envVar.accessControlStrategy === 'cms' &&
+  !envVar.googleAuth.isEnabled
+) {
+  throw new Error('READr MCP requires the CMS Google OAuth configuration')
+}
+
+if (
+  envVar.googleAuth.isEnabled ||
+  (envVar.mcp.enabled && envVar.accessControlStrategy === 'cms')
+) {
+  assertSecureSessionSecret(process.env.SESSION_SECRET)
+}
+
+if (envVar.mcp.enabled && envVar.accessControlStrategy === 'cms') {
+  if (new URL(envVar.googleAuth.callbackUrl).origin !== envVar.mcp.issuer) {
+    throw new Error('MCP_ISSUER must match the existing Google callback origin')
+  }
+}
 
 const keystoneConfig = withAuth(
   config({
@@ -68,6 +101,13 @@ const keystoneConfig = withAuth(
         data: { status: 'healthy' },
       },
       extendExpressApp: (app, commonContext) => {
+        if (envVar.mcp.enabled && envVar.accessControlStrategy === 'cms') {
+          mountReadrMcp(
+            app,
+            commonContext as unknown as CommonContext,
+            envVar.mcp
+          )
+        }
         // This middleware is available in Express v4.16.0 onwards
         // Set to 50mb because DraftJS Editor playload could be really large
         const jsonBodyParser = express.json({ limit: '50mb' })
@@ -122,11 +162,11 @@ const keystoneConfig = withAuth(
   })
 )
 
-// Google Workspace sign-in. withGoogleAuth mounts the mini-app at the head
+// Google Workspace sign-in. withReadrGoogleAuth mounts the mini-app at the head
 // of server.extendExpressApp and, when the password kill switch is on, adds
 // the Apollo plugin that blocks the password mutation. isEnabled comes from
 // envVar.googleAuth: a blank GOOGLE_AUTH_CLIENT_ID returns the config as is.
-export default withGoogleAuth(keystoneConfig, {
+export default withReadrGoogleAuth(keystoneConfig, {
   ...envVar.googleAuth,
   stateSecret: appConfig.session.secret,
   passwordLoginAllowListField: 'isPasswordLoginAllowed',
