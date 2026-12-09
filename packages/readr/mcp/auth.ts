@@ -36,6 +36,7 @@ type Client = {
 }
 type User = { id: string; name: string; role: string }
 type Grant = {
+  authenticationMethod: 'google'
   userId: string
   clientId: string
   scopes: string[]
@@ -69,6 +70,7 @@ export type AuthContext = Omit<ReadrMcpContext, 'sudo' | 'session'> & {
   session?: {
     itemId?: string
     listKey?: string
+    authenticationMethod?: string
     data?: { role?: string }
   }
   prisma: { mcpRecord: RecordStore }
@@ -207,6 +209,7 @@ export function createMcpAuth(common: CommonContext, config: McpConfig) {
   }
   async function validGrant(ctx: AuthContext, grant: Grant) {
     if (
+      grant.authenticationMethod !== 'google' ||
       grant.resource !== resource ||
       !grant.scopes.length ||
       grant.scopes.some((s) => !SCOPES.includes(s))
@@ -220,10 +223,17 @@ export function createMcpAuth(common: CommonContext, config: McpConfig) {
       return null
     return user(ctx, grant.userId)
   }
-  async function cmsUser(ctx: AuthContext) {
-    // The host requires Google-only login. Keystone verifies the cookie;
-    // authorization always uses the current User record, not embedded roles.
-    return ctx.session?.listKey === 'User' && ctx.session.itemId
+  function hasGoogleSession(ctx: AuthContext) {
+    // Read only the Keystone-verified session, never request data or User flags.
+    return (
+      ctx.session?.authenticationMethod === 'google' &&
+      ctx.session.listKey === 'User' &&
+      typeof ctx.session.itemId === 'string' &&
+      ctx.session.itemId.length > 0
+    )
+  }
+  async function googleUser(ctx: AuthContext) {
+    return hasGoogleSession(ctx) && ctx.session?.itemId
       ? user(ctx, ctx.session.itemId)
       : null
   }
@@ -452,8 +462,8 @@ export function createMcpAuth(common: CommonContext, config: McpConfig) {
         )
       )
         return error(res, 400, 'invalid_scope', 'Unsupported scope')
-      const u = await cmsUser(ctx)
-      if (!u && ctx.session)
+      const u = await googleUser(ctx)
+      if (!u && hasGoogleSession(ctx))
         return error(
           res,
           403,
@@ -476,6 +486,7 @@ export function createMcpAuth(common: CommonContext, config: McpConfig) {
         return res.redirect(`/auth/google?from=${encodeURIComponent(from)}`)
       }
       const grant: Grant = {
+        authenticationMethod: 'google',
         userId: u.id,
         clientId,
         scopes,
@@ -525,7 +536,7 @@ export function createMcpAuth(common: CommonContext, config: McpConfig) {
         )
       const ctx = await common.withRequest(req, res)
       const row = await get(ctx, hash(one(req.body?.ticket)), 'consent')
-      const u = await cmsUser(ctx)
+      const u = await googleUser(ctx)
       if (
         !row ||
         !u ||

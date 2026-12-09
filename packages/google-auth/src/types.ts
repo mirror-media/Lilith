@@ -7,7 +7,7 @@ import type { Request, Response } from 'express'
  */
 export type KeystoneSessionStrategy = {
   start(args: {
-    data: { listKey: string; itemId: string }
+    data: { listKey: string; itemId: string; authenticationMethod?: 'google' }
     context: KeystoneRequestContext
   }): Promise<string | undefined>
 }

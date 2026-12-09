@@ -151,10 +151,12 @@ async function fixture(t, options = {}) {
         req,
         res,
         sessionStrategy: options.sessionStrategy,
-        session: req.headers.cookie?.includes('google')
+        session: ['google', 'password'].includes(req.headers.cookie)
           ? {
               itemId: '1',
               listKey: 'User',
+              authenticationMethod:
+                req.headers.cookie === 'google' ? 'google' : undefined,
               data: user,
             }
           : undefined,
@@ -330,7 +332,7 @@ test('discovery, Google redirect, explicit consent and stateless MCP lifecycle',
     await f.request('/.well-known/oauth-protected-resource/mcp')
   ).json()
   assert.equal(resourceMetadata.resource, resource)
-  for (const cookie of ['', 'invalid-session']) {
+  for (const cookie of ['', 'invalid-session', 'password']) {
     const res = await f.request(f.authorizePath(), { headers: { cookie } })
     assert.equal(res.status, 302)
     const google = new URL(res.headers.get('location'), issuer)
@@ -501,7 +503,8 @@ test('live client/user checks, scope enforcement, expiry and revocation', async 
   f.setUser({ id: '1', name: 'Removed', role: '' })
   assert.equal((await f.rpc(tok.access_token, 'tools/list')).status, 401)
   assert.equal(
-    (await f.request(f.authorizePath(), { headers: { cookie: 'google' } })).status,
+    (await f.request(f.authorizePath(), { headers: { cookie: 'google' } }))
+      .status,
     403
   )
   f.setUser(null)
@@ -805,6 +808,7 @@ async function realGoogleFixture(t) {
       stateSecret: sessionSecret,
       allowedDomains: ['example.test'],
       passwordLoginEnabled: false,
+      passwordLoginAllowListField: 'isPasswordLoginAllowed',
       logger() {},
     }
   )
@@ -860,7 +864,7 @@ test('real Google callback renews the signed CMS session and never copies inject
       'X-Auth-Source': 'google',
       'X-User-Id': '999',
     },
-    '&session=attacker&itemId=999&authSource=google'
+    '&session=attacker&itemId=999&authenticationMethod=password&authSource=google'
   )
   assert.equal(result.status, 302)
   const sessionCookie = result.setCookies.find((c) =>
@@ -875,6 +879,7 @@ test('real Google callback renews the signed CMS session and never copies inject
   assert.deepEqual(session, {
     listKey: 'User',
     itemId: '1',
+    authenticationMethod: 'google',
   })
   assert.equal(
     (await f.request(f.authorizePath(), { headers: { cookie: pair } })).status,
@@ -929,6 +934,7 @@ test('real Keystone crypto rejects tampered, wrong-secret, unsigned and expired 
     itemId: '1',
     authSource: 'google',
     authVersion: 2,
+    authenticationMethod: 'google',
     data: { role: 'admin' },
   }
   const Iron = require('@hapi/iron')
@@ -969,14 +975,12 @@ test('real Keystone crypto rejects tampered, wrong-secret, unsigned and expired 
   )
 })
 
-test('shared Google auth rejects password login even for an allow-listed user', async (t) => {
+test('password allow-list permits CMS login but only a Google session can authorize MCP', async (t) => {
   const f = await realGoogleFixture(t)
   const query =
-    'mutation { authenticateUserWithPassword(email: "bot@example.test", password: "secret") { __typename } }'
-  const response = await f.post('/api/graphql', { query })
-  assert.equal(response.status, 403)
+    'mutation { authenticateUserWithPassword(email: "editor@example.test", password: "secret") { __typename } }'
   const hooks = await f.cfg.graphql.apolloConfig.plugins[0].requestDidStart()
-  await assert.rejects(
+  await assert.doesNotReject(
     hooks.didResolveOperation({
       document: parse(query),
       contextValue: {
@@ -986,9 +990,103 @@ test('shared Google auth rejects password login even for an allow-listed user', 
           },
         }),
       },
+    })
+  )
+  await assert.rejects(
+    hooks.didResolveOperation({
+      document: parse(query),
+      contextValue: {
+        sudo: () => ({
+          query: {
+            User: { findOne: async () => ({ isPasswordLoginAllowed: false }) },
+          },
+        }),
+      },
     }),
     (error) => error.extensions.code === 'PASSWORD_LOGIN_DISABLED'
   )
+
+  // Keystone password login signs just listKey/itemId, even for the same User.
+  let passwordCookie
+  await f.raw.start({
+    data: { listKey: 'User', itemId: '1' },
+    context: {
+      res: {
+        setHeader: (_name, value) => {
+          passwordCookie = value.split(';')[0]
+        },
+      },
+    },
+  })
+  assert.equal((await f.readSession(passwordCookie)).itemId, '1')
+  const start = await f.callback(await f.begin())
+  const googleCookie = start.setCookies
+    .find((c) => c.startsWith('keystonejs-session='))
+    .split(';')[0]
+  const page = await f.request(f.authorizePath(), {
+    headers: { cookie: googleCookie },
+  })
+  assert.equal(page.status, 200)
+  const ticket = /name="ticket" value="([^"]+)"/.exec(page.text)[1]
+  const denied = await f.post(
+    '/oauth/mcp/consent',
+    { ticket, decision: 'allow', authenticationMethod: 'google' },
+    {
+      cookie: passwordCookie,
+      origin: issuer,
+      'X-Authentication-Method': 'google',
+    }
+  )
+  assert.equal(denied.status, 403)
+  const authorize = await f.request(
+    f.authorizePath() + '&authenticationMethod=google',
+    {
+      headers: { cookie: passwordCookie, 'X-Authentication-Method': 'google' },
+    }
+  )
+  assert.equal(authorize.status, 302)
+  assert(authorize.headers.get('location').startsWith('/auth/google?'))
+  const allowed = await f.post(
+    '/oauth/mcp/consent',
+    { ticket, decision: 'allow' },
+    { cookie: googleCookie, origin: issuer }
+  )
+  assert.equal(allowed.status, 302)
+  const code = new URL(allowed.headers.get('location')).searchParams.get('code')
+  const tokens = await f.exchange(code)
+  assert.equal(tokens.status, 200)
+  assert.equal(
+    (await f.rpc(tokens.json().access_token, 'tools/list')).status,
+    200
+  )
+
+  // Old provenance fields do not replace the shared package's new marker.
+  const Iron = require('@hapi/iron')
+  const old = await Iron.seal(
+    { listKey: 'User', itemId: '1', authSource: 'google', authVersion: 2 },
+    f.sessionSecret,
+    Iron.defaults
+  )
+  assert.equal(
+    (
+      await f.request(f.authorizePath(), {
+        headers: { cookie: `keystonejs-session=${encodeURIComponent(old)}` },
+      })
+    ).status,
+    302
+  )
+})
+
+test('legacy grants without verified Google provenance cannot exchange or refresh tokens', async (t) => {
+  const f = await fixture(t)
+  const code = await f.code()
+  delete f.rows.get(digest(code)).payload.authenticationMethod
+  assert.equal((await f.exchange(code)).status, 400)
+  const tokens = await f.tokens()
+  delete f.rows.get(digest(tokens.access_token)).payload.authenticationMethod
+  delete f.rows.get(digest(tokens.refresh_token)).payload.authenticationMethod
+  assert.equal((await f.rpc(tokens.access_token, 'tools/list')).status, 401)
+  assert.equal((await f.refresh(tokens.refresh_token)).status, 400)
 })
 
 test('Google-enabled CMS rejects missing, padded or known default session secrets even without MCP', () => {

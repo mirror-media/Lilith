@@ -19,7 +19,7 @@ const { withAuth } = createAuth({
   sessionData: 'name role',
   secretField: 'password',
   initFirstItem:
-    envVar.accessControlStrategy === 'gql' || mcpEnabled
+    envVar.accessControlStrategy === 'gql'
       ? undefined
       : {
           // If there are no items in the database, keystone will ask you to create
@@ -44,11 +44,6 @@ if (envVar.googleAuth.isEnabled || mcpEnabled) {
 }
 
 if (mcpEnabled) {
-  if (envVar.googleAuth.passwordLoginEnabled !== false) {
-    throw new Error(
-      'READr MCP requires GOOGLE_AUTH_PASSWORD_LOGIN_ENABLED=false'
-    )
-  }
   if (new URL(envVar.googleAuth.callbackUrl).origin !== envVar.mcp.issuer) {
     throw new Error('MCP_ISSUER must match the existing Google callback origin')
   }
@@ -165,8 +160,5 @@ const keystoneConfig = withAuth(
 export default withGoogleAuth(keystoneConfig, {
   ...envVar.googleAuth,
   stateSecret: appConfig.session.secret,
-  // MCP trusts the CMS login; no password exceptions may issue sessions here.
-  passwordLoginAllowListField: mcpEnabled
-    ? undefined
-    : 'isPasswordLoginAllowed',
+  passwordLoginAllowListField: 'isPasswordLoginAllowed',
 })
