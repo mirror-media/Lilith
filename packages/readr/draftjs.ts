@@ -276,7 +276,7 @@ export function convertToDraftJs(
   format: 'html' | 'markdown' | 'plain_text' = 'html'
 ): RawDraftContentState {
   const entityMap: Record<string, RawEntity> = {}
-  const inputs =
+  const inputs: BlockInput[] =
     format === 'markdown'
       ? markdownBlocks(source)
       : format === 'plain_text'

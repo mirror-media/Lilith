@@ -338,7 +338,9 @@ test('callback signs in an existing user and redirects to from', async () => {
       )
       assert.equal(res.status, 302)
       assert.equal(res.headers.get('location'), '/posts')
-      assert.deepEqual(started, [{ listKey: 'User', itemId: '7' }])
+      assert.deepEqual(started, [
+        { listKey: 'User', itemId: '7', authenticationMethod: 'google' },
+      ])
       assert.deepEqual(google.calls.codes, ['c1'])
       const setCookies = res.headers.getSetCookie()
       assert.ok(setCookies.some((c) => c.startsWith('keystonejs-session=')))

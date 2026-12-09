@@ -20,6 +20,10 @@ const {
   GOOGLE_AUTH_CALLBACK_URL,
   GOOGLE_AUTH_ALLOWED_DOMAINS,
   GOOGLE_AUTH_PASSWORD_LOGIN_ENABLED,
+  IS_MCP_ENABLED,
+  MCP_ISSUER,
+  MCP_ALLOWED_ORIGINS,
+  MCP_DYNAMIC_REGISTRATION_ENABLED,
 } = process.env
 
 enum DatabaseProvider {
@@ -51,6 +55,15 @@ export default {
     maxAge:
       (typeof SESSION_MAX_AGE === 'string' && parseInt(SESSION_MAX_AGE)) ||
       60 * 60 * 24 * 1, // 1 days
+  },
+  mcp: {
+    enabled: IS_MCP_ENABLED === 'true',
+    issuer: (MCP_ISSUER || '').replace(/\/$/, ''),
+    allowedOrigins: (MCP_ALLOWED_ORIGINS || '')
+      .split(',')
+      .map((x) => x.trim())
+      .filter(Boolean),
+    dynamicRegistration: MCP_DYNAMIC_REGISTRATION_ENABLED === 'true',
   },
   googleAuth: {
     // A blank value must read as "not configured": the mini-app throws on an

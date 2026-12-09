@@ -42,7 +42,13 @@ export async function signInByEmail(
   const context = await keystoneContext.withRequest(req, res)
   if (!context.sessionStrategy) return { ok: false, reason: 'session' }
   const token = await context.sessionStrategy.start({
-    data: { listKey: SESSION_LIST_KEY, itemId: user.id },
+    // Only the verified Google callback calls this function. Never copy
+    // authentication markers from a request, previous session, or User row.
+    data: {
+      listKey: SESSION_LIST_KEY,
+      itemId: user.id,
+      authenticationMethod: 'google',
+    },
     context,
   })
   if (typeof token !== 'string' || token.length === 0) {

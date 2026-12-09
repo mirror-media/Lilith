@@ -72,7 +72,11 @@ test('starts a session for an existing user', async () => {
   })
   assert.deepEqual(calls.withRequest[0], [req, res])
   assert.equal(calls.start.length, 1)
-  assert.deepEqual(calls.start[0].data, { listKey: 'User', itemId: '42' })
+  assert.deepEqual(calls.start[0].data, {
+    listKey: 'User',
+    itemId: '42',
+    authenticationMethod: 'google',
+  })
   assert.equal(calls.start[0].context, requestContext)
 })
 

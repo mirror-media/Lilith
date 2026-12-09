@@ -639,3 +639,24 @@ model Quote {
   @@index([createdById])
   @@index([updatedById])
 }
+
+model McpClient {
+  id            Int     @id @default(autoincrement())
+  name          String  @default("")
+  clientId      String  @unique @default("")
+  redirectUris  Json?   @default("[]")
+  allowedScopes Json?   @default("[\"readr.posts.read\"]")
+  isActive      Boolean @default(true)
+}
+
+model McpRecord {
+  id        Int       @id @default(autoincrement())
+  key       String    @unique @default("")
+  kind      String    @default("")
+  payload   Json?     @default("{}")
+  expiresAt DateTime
+  usedAt    DateTime?
+
+  @@index([kind])
+  @@index([expiresAt])
+}
