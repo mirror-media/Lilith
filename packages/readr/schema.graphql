@@ -2690,7 +2690,6 @@ type Mutation {
   deleteMcpClients(where: [McpClientWhereUniqueInput!]!): [McpClient]
   endSession: Boolean!
   authenticateUserWithPassword(email: String!, password: String!): UserAuthenticationWithPasswordResult
-  createInitialUser(data: CreateInitialUserInput!): UserAuthenticationWithPasswordSuccess!
 }
 
 union UserAuthenticationWithPasswordResult = UserAuthenticationWithPasswordSuccess | UserAuthenticationWithPasswordFailure
@@ -2702,13 +2701,6 @@ type UserAuthenticationWithPasswordSuccess {
 
 type UserAuthenticationWithPasswordFailure {
   message: String!
-}
-
-input CreateInitialUserInput {
-  name: String
-  email: String
-  password: String
-  role: String
 }
 
 type Query {

@@ -6,12 +6,12 @@ import envVar from './environment-variables'
 import express, { Request, Response, NextFunction } from 'express'
 import { createAuth } from '@keystone-6/auth'
 import { statelessSessions } from '@keystone-6/core/session'
+import { withGoogleAuth } from '@mirrormedia/lilith-google-auth'
 import { mountReadrMcp } from './mcp'
-import {
-  createReadrSessionAuth,
-  assertSecureSessionSecret,
-} from './mcp/session'
+import { assertSecureSessionSecret } from './mcp/session'
 import type { CommonContext } from './mcp/auth'
+
+const mcpEnabled = envVar.mcp.enabled && envVar.accessControlStrategy === 'cms'
 
 const { withAuth } = createAuth({
   listKey: 'User',
@@ -19,7 +19,7 @@ const { withAuth } = createAuth({
   sessionData: 'name role',
   secretField: 'password',
   initFirstItem:
-    envVar.accessControlStrategy === 'gql'
+    envVar.accessControlStrategy === 'gql' || mcpEnabled
       ? undefined
       : {
           // If there are no items in the database, keystone will ask you to create
@@ -28,31 +28,27 @@ const { withAuth } = createAuth({
         },
 })
 
-const { session, withReadrGoogleAuth } = createReadrSessionAuth(
-  statelessSessions({
-    ...appConfig.session,
-    secure: envVar.googleAuth.isEnabled
-      ? envVar.googleAuth.callbackUrl.startsWith('https://')
-      : process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
-  })
-)
-if (
-  envVar.mcp.enabled &&
-  envVar.accessControlStrategy === 'cms' &&
-  !envVar.googleAuth.isEnabled
-) {
+const session = statelessSessions({
+  ...appConfig.session,
+  secure: envVar.googleAuth.isEnabled
+    ? envVar.googleAuth.callbackUrl.startsWith('https://')
+    : process.env.NODE_ENV === 'production',
+  sameSite: 'lax',
+})
+if (mcpEnabled && !envVar.googleAuth.isEnabled) {
   throw new Error('READr MCP requires the CMS Google OAuth configuration')
 }
 
-if (
-  envVar.googleAuth.isEnabled ||
-  (envVar.mcp.enabled && envVar.accessControlStrategy === 'cms')
-) {
+if (envVar.googleAuth.isEnabled || mcpEnabled) {
   assertSecureSessionSecret(process.env.SESSION_SECRET)
 }
 
-if (envVar.mcp.enabled && envVar.accessControlStrategy === 'cms') {
+if (mcpEnabled) {
+  if (envVar.googleAuth.passwordLoginEnabled !== false) {
+    throw new Error(
+      'READr MCP requires GOOGLE_AUTH_PASSWORD_LOGIN_ENABLED=false'
+    )
+  }
   if (new URL(envVar.googleAuth.callbackUrl).origin !== envVar.mcp.issuer) {
     throw new Error('MCP_ISSUER must match the existing Google callback origin')
   }
@@ -101,7 +97,7 @@ const keystoneConfig = withAuth(
         data: { status: 'healthy' },
       },
       extendExpressApp: (app, commonContext) => {
-        if (envVar.mcp.enabled && envVar.accessControlStrategy === 'cms') {
+        if (mcpEnabled) {
           mountReadrMcp(
             app,
             commonContext as unknown as CommonContext,
@@ -162,12 +158,15 @@ const keystoneConfig = withAuth(
   })
 )
 
-// Google Workspace sign-in. withReadrGoogleAuth mounts the mini-app at the head
+// Google Workspace sign-in. withGoogleAuth mounts the mini-app at the head
 // of server.extendExpressApp and, when the password kill switch is on, adds
 // the Apollo plugin that blocks the password mutation. isEnabled comes from
 // envVar.googleAuth: a blank GOOGLE_AUTH_CLIENT_ID returns the config as is.
-export default withReadrGoogleAuth(keystoneConfig, {
+export default withGoogleAuth(keystoneConfig, {
   ...envVar.googleAuth,
   stateSecret: appConfig.session.secret,
-  passwordLoginAllowListField: 'isPasswordLoginAllowed',
+  // MCP trusts the CMS login; no password exceptions may issue sessions here.
+  passwordLoginAllowListField: mcpEnabled
+    ? undefined
+    : 'isPasswordLoginAllowed',
 })

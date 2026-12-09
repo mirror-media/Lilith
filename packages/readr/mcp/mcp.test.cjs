@@ -15,10 +15,7 @@ require.extensions['.ts'] = (mod, filename) =>
 const express = require('express')
 const { createMcpAuth, SCOPES, validateMcpConfig } = require('./auth.ts')
 const { mountReadrMcp } = require('./index.ts')
-const {
-  createReadrSessionAuth,
-  assertSecureSessionSecret,
-} = require('./session.ts')
+const { assertSecureSessionSecret } = require('./session.ts')
 const {
   buildSchema,
   parse,
@@ -150,19 +147,14 @@ async function fixture(t, options = {}) {
         headers: { ...req.headers },
         rawHeaders: req.rawHeaders,
       })
-      const source = req.headers.cookie?.includes('google')
-        ? 'google'
-        : 'password'
       const ctx = {
         req,
         res,
         sessionStrategy: options.sessionStrategy,
-        session: req.headers.cookie
+        session: req.headers.cookie?.includes('google')
           ? {
               itemId: '1',
               listKey: 'User',
-              authSource: source,
-              authVersion: 2,
               data: user,
             }
           : undefined,
@@ -338,7 +330,7 @@ test('discovery, Google redirect, explicit consent and stateless MCP lifecycle',
     await f.request('/.well-known/oauth-protected-resource/mcp')
   ).json()
   assert.equal(resourceMetadata.resource, resource)
-  for (const cookie of ['', 'password']) {
+  for (const cookie of ['', 'invalid-session']) {
     const res = await f.request(f.authorizePath(), { headers: { cookie } })
     assert.equal(res.status, 302)
     const google = new URL(res.headers.get('location'), issuer)
@@ -437,7 +429,7 @@ test('CSRF, consent replay, denied consent, redirect and PKCE validation', async
   assert.equal(
     (
       await f.post('/oauth/mcp/consent', body, {
-        cookie: 'password',
+        cookie: 'invalid-session',
         origin: issuer,
       })
     ).status,
@@ -508,6 +500,10 @@ test('live client/user checks, scope enforcement, expiry and revocation', async 
   f.client.isActive = true
   f.setUser({ id: '1', name: 'Removed', role: '' })
   assert.equal((await f.rpc(tok.access_token, 'tools/list')).status, 401)
+  assert.equal(
+    (await f.request(f.authorizePath(), { headers: { cookie: 'google' } })).status,
+    403
+  )
   f.setUser(null)
   assert.equal((await f.rpc(tok.access_token, 'tools/list')).status, 401)
   f.setUser({ id: '1', name: 'Editor', role: 'editor' })
@@ -615,40 +611,6 @@ test('image upload uses the CMS storage path and rejects invalid data', async (t
     arguments: { image: 'aGVsbG8=', mimeType: 'image/png' },
   })
   assert.equal(bad.json().result.isError, true)
-})
-
-test('callback paths, spoofed headers and start payload cannot assert Google provenance', async () => {
-  const seen = []
-  const { session } = createReadrSessionAuth({
-    start: async (args) => {
-      seen.push(args.data)
-      return 'session'
-    },
-    get: async () => undefined,
-    end: async () => {},
-  })
-  for (const [method, url] of [
-    ['GET', '/auth/google/callback?code=x'],
-    ['POST', '/api/graphql'],
-    ['GET', '/api/graphql'],
-  ]) {
-    await session.start({
-      data: {
-        listKey: 'User',
-        itemId: '1',
-        authSource: 'google',
-        authVersion: 2,
-        data: { role: 'admin' },
-      },
-      context: { req: { method, url, headers: { 'x-auth-source': 'google' } } },
-    })
-    assert.deepEqual(seen.at(-1), {
-      listKey: 'User',
-      itemId: '1',
-      authSource: 'password',
-      authVersion: 0,
-    })
-  }
 })
 
 test('registration bounds and config validation fail closed', async (t) => {
@@ -794,7 +756,12 @@ test('tokens in query/body/session headers and tokens of another kind never auth
 
 async function realGoogleFixture(t) {
   const { statelessSessions } = require('@keystone-6/core/session')
-  const { createGoogleAuthMiniApp } = require('@mirrormedia/lilith-google-auth')
+  const { withGoogleAuth } = require('@mirrormedia/lilith-google-auth')
+  const path = require('node:path')
+  const miniApp = require(path.join(
+    path.dirname(require.resolve('@mirrormedia/lilith-google-auth')),
+    'mini-app.js'
+  ))
   const { randomBytes } = require('node:crypto')
   const sessionSecret = randomBytes(48).toString('base64url')
   const raw = statelessSessions({
@@ -821,25 +788,9 @@ async function realGoogleFixture(t) {
       }
     },
   }
-  const wrapper = (config, options) => ({
-    ...config,
-    server: {
-      ...config.server,
-      extendExpressApp: async (app, context) => {
-        app.use(
-          createGoogleAuthMiniApp(
-            { ...options, keystoneContext: context },
-            { google }
-          )
-        )
-        await config.server?.extendExpressApp?.(app, context)
-      },
-    },
-  })
-  const auth = createReadrSessionAuth(raw, wrapper)
-  const f = await fixture(t, { sessionStrategy: auth.session })
+  const f = await fixture(t, { sessionStrategy: raw })
   let hostContext
-  const cfg = auth.withReadrGoogleAuth(
+  const cfg = withGoogleAuth(
     {
       server: {
         extendExpressApp: (_app, context) => {
@@ -853,10 +804,19 @@ async function realGoogleFixture(t) {
       callbackUrl: `${issuer}/auth/google/callback`,
       stateSecret: sessionSecret,
       allowedDomains: ['example.test'],
+      passwordLoginEnabled: false,
       logger() {},
     }
   )
-  await cfg.server.extendExpressApp(f.app, f.common)
+  // Exercise the shared wrapper, stubbing only its external Google client.
+  const createMiniApp = miniApp.createGoogleAuthMiniApp
+  miniApp.createGoogleAuthMiniApp = (options) =>
+    createMiniApp(options, { google })
+  try {
+    await cfg.server.extendExpressApp(f.app, f.common)
+  } finally {
+    miniApp.createGoogleAuthMiniApp = createMiniApp
+  }
   assert.equal(hostContext, f.common)
   async function begin() {
     const start = await f.request(
@@ -875,11 +835,11 @@ async function realGoogleFixture(t) {
     )
   }
   async function readSession(cookie) {
-    return auth.session.get({ context: { req: { headers: { cookie } } } })
+    return raw.get({ context: { req: { headers: { cookie } } } })
   }
   return {
     ...f,
-    auth,
+    cfg,
     raw,
     sessionSecret,
     begin,
@@ -915,8 +875,6 @@ test('real Google callback renews the signed CMS session and never copies inject
   assert.deepEqual(session, {
     listKey: 'User',
     itemId: '1',
-    authSource: 'google',
-    authVersion: 2,
   })
   assert.equal(
     (await f.request(f.authorizePath(), { headers: { cookie: pair } })).status,
@@ -998,17 +956,39 @@ test('real Keystone crypto rejects tampered, wrong-secret, unsigned and expired 
     assert.equal(res.status, 302)
     assert(res.headers.get('location').startsWith('/auth/google?'))
   }
-  // Older path-derived markers are valid CMS sessions but require Google re-login for MCP.
+  // Rotation invalidates previously signed sessions, including password sessions.
+  const previous = 'previous-session-secret-before-google-only-migration'
   const old = await Iron.seal(
-    { listKey: 'User', itemId: '1', authSource: 'google' },
-    f.sessionSecret,
+    { listKey: 'User', itemId: '1' },
+    previous,
     Iron.defaults
   )
-  const res = await f.request(f.authorizePath(), {
-    headers: { cookie: `keystonejs-session=${encodeURIComponent(old)}` },
-  })
-  assert.equal(res.status, 302)
-  assert(res.headers.get('location').startsWith('/auth/google?'))
+  assert.equal(
+    await f.readSession(`keystonejs-session=${encodeURIComponent(old)}`),
+    undefined
+  )
+})
+
+test('shared Google auth rejects password login even for an allow-listed user', async (t) => {
+  const f = await realGoogleFixture(t)
+  const query =
+    'mutation { authenticateUserWithPassword(email: "bot@example.test", password: "secret") { __typename } }'
+  const response = await f.post('/api/graphql', { query })
+  assert.equal(response.status, 403)
+  const hooks = await f.cfg.graphql.apolloConfig.plugins[0].requestDidStart()
+  await assert.rejects(
+    hooks.didResolveOperation({
+      document: parse(query),
+      contextValue: {
+        sudo: () => ({
+          query: {
+            User: { findOne: async () => ({ isPasswordLoginAllowed: true }) },
+          },
+        }),
+      },
+    }),
+    (error) => error.extensions.code === 'PASSWORD_LOGIN_DISABLED'
+  )
 })
 
 test('Google-enabled CMS rejects missing, padded or known default session secrets even without MCP', () => {

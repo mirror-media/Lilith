@@ -69,8 +69,6 @@ export type AuthContext = Omit<ReadrMcpContext, 'sudo' | 'session'> & {
   session?: {
     itemId?: string
     listKey?: string
-    authSource?: string
-    authVersion?: number
     data?: { role?: string }
   }
   prisma: { mcpRecord: RecordStore }
@@ -222,11 +220,10 @@ export function createMcpAuth(common: CommonContext, config: McpConfig) {
       return null
     return user(ctx, grant.userId)
   }
-  async function googleUser(ctx: AuthContext) {
-    return ctx.session?.authSource === 'google' &&
-      ctx.session.authVersion === 2 &&
-      ctx.session.listKey === 'User' &&
-      ctx.session.itemId
+  async function cmsUser(ctx: AuthContext) {
+    // The host requires Google-only login. Keystone verifies the cookie;
+    // authorization always uses the current User record, not embedded roles.
+    return ctx.session?.listKey === 'User' && ctx.session.itemId
       ? user(ctx, ctx.session.itemId)
       : null
   }
@@ -455,12 +452,8 @@ export function createMcpAuth(common: CommonContext, config: McpConfig) {
         )
       )
         return error(res, 400, 'invalid_scope', 'Unsupported scope')
-      const u = await googleUser(ctx)
-      if (
-        !u &&
-        ctx.session?.authSource === 'google' &&
-        ctx.session.authVersion === 2
-      )
+      const u = await cmsUser(ctx)
+      if (!u && ctx.session)
         return error(
           res,
           403,
@@ -532,7 +525,7 @@ export function createMcpAuth(common: CommonContext, config: McpConfig) {
         )
       const ctx = await common.withRequest(req, res)
       const row = await get(ctx, hash(one(req.body?.ticket)), 'consent')
-      const u = await googleUser(ctx)
+      const u = await cmsUser(ctx)
       if (
         !row ||
         !u ||

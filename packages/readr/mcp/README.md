@@ -6,7 +6,7 @@ MCP endpoint: `https://<CMS hostname>/mcp`，使用與 CMS 相同的 Google Work
 
 1. MCP client 讀取 protected-resource metadata 與 authorization-server metadata。
 2. client 使用 S256 PKCE，導向 `/oauth/mcp/authorize`。
-3. 尚未經 Google 登入的 CMS session 會導向現有 `/auth/google`，驗證成功後回到 MCP 授權頁。沿用現有 Google domain allowlist 與 CMS User email 比對，不自動新增使用者。舊 session 或帳密登入的 session 必須重新經 Google 登入。Google 來源以伺服器端 capability 標記，不能從 callback URL、request body 或 header 推定。
+3. 沒有有效 CMS session 時會導向現有 `/auth/google`，驗證成功後回到 MCP 授權頁。直接沿用共用 `withGoogleAuth`、Google domain allowlist 與 CMS User email 比對，不自動新增使用者。啟用 MCP 時必須關閉密碼登入，且不提供密碼白名單例外或首次帳號密碼初始化。MCP 授權頁使用 Keystone 驗證的 CMS session 與目前 User 權限，不另外標記登入來源。
 4. 頁面顯示用戶端名稱、完整 callback URL 與 scopes，使用者按「允許」後才簽發一次性 authorization code。拒絕不會建立 token。
 5. client 以 code、PKCE verifier、client_id、redirect_uri 與 resource 換取 MCP access/refresh tokens。**Google token 與 CMS session cookie 不會交給 MCP client。**
 6. 每次 MCP request 都重新查詢目前 User role、McpClient 狀態、scope 及 grant 是否有效，再以使用者身分呼叫 `context.query`。文章、圖片及 taxonomy 的存取控制、hook 與上傳儲存路徑均沿用 CMS。
@@ -19,6 +19,8 @@ Access token 有效 **15 分鐘**；refresh token 每次使用後輪替，整個
 
 先套用 migration `20261204000000_add_google_mcp`，再啟用功能。migration 只新增 `McpClient` 與 `McpRecord`；既有使用者與文章資料不變。
 
+**切換至此版本或從曾允許密碼登入的環境啟用 MCP 時，須輪替 `SESSION_SECRET` 並停止使用舊 secret 的服務版本，讓所有舊 CMS session 失效，使用者重新 Google 登入。** 僅停用密碼登入不會撤銷已簽發的 session；本版不辨識既有 session 的登入來源。MCP 啟用時，`isPasswordLoginAllowed` 即使為 true 也不生效；未啟用 MCP 的 CMS 保留原有白名單設定。啟用前須已有可登入的 CMS User。
+
 | 變數 | 設定 |
 | --- | --- |
 | `IS_MCP_ENABLED` | `true` 才開啟，預設關閉 |
@@ -26,7 +28,8 @@ Access token 有效 **15 分鐘**；refresh token 每次使用後輪替，整個
 | `MCP_ISSUER` | CMS 公開 HTTPS origin，例如 `https://cms.example.org`，必須與 Google callback origin 相同 |
 | `MCP_DYNAMIC_REGISTRATION_ENABLED` | 預設 `false`；需要 client 動態註冊時設為 `true` |
 | `MCP_ALLOWED_ORIGINS` | 選用，逗號分隔的額外 browser origins；沒有 Origin 的 server-to-server 請求可用。預設只允許 CMS origin |
-| `SESSION_SECRET` | 沿用現有正式 CMS secret，必須明確設定且去除前後空白後至少 32 字元；Google OAuth 啟用時即禁止預設開發 secret，不依賴 MCP 開關 |
+| `SESSION_SECRET` | 遷移時輪替 CMS secret，必須明確設定且去除前後空白後至少 32 字元；Google OAuth 啟用時即禁止預設開發 secret，不依賴 MCP 開關 |
+| `GOOGLE_AUTH_PASSWORD_LOGIN_ENABLED` | 必須明確設定為 `false`；MCP 啟用時若未關閉則拒絕啟動 |
 | `GOOGLE_AUTH_*` | 沿用 CMS 的 client ID/secret、callback、allowed domains，不需另建 Google client |
 
 `MCP_ISSUER` 不接受子路徑、query 或 fragment。正式環境必須 HTTPS；本機開發允許 HTTP localhost。callback `/auth/google/callback` 維持現有設定；MCP clients 的 redirect URIs 登記在 McpClient，不是 Google Console。
@@ -72,7 +75,7 @@ Token exchange 與 refresh 也須傳入同一個 `resource`。Refresh 使用 `gr
 
 - 停用或刪除 McpClient：該 client 的所有 tokens 立即在下次 request 失效。
 - Client 主動撤銷：`POST /oauth/mcp/revoke`，form 或 JSON body 為 `{ "token": "<access or refresh token>", "client_id": "..." }`，撤銷整個 grant。
-- MCP metadata/code/token/consent responses 都使用 `no-store`，consent 使用同源 Origin 檢查、一次性 ticket、Google session 綁定及禁止 iframe 的 CSP。
+- MCP metadata/code/token/consent responses 都使用 `no-store`，consent 使用同源 Origin 檢查、一次性 ticket、CMS session 使用者綁定及禁止 iframe 的 CSP。
 - `McpRecord` 不開放 GraphQL 查詢或 mutation，Admin UI 也不顯示。只有協定處理器與維運清理工作使用 Prisma 存取。
 - 在既有 DB 連線下執行 `yarn mcp:cleanup` 清除到期紀錄。建議由每日 Cloud Run Job / Cloud Scheduler 執行；此變更只提供腳本，不會自動建立排程或公開 HTTP cleanup endpoint。不可提前刪除尚未到期的 used refresh 紀錄，否則失去 replay 檢測證據。
 
@@ -86,10 +89,10 @@ Token exchange 與 refresh 也須傳入同一個 `resource`。Refresh 使用 `gr
 
 ## Session 注入防護檢查
 
-- Google router 專用的伺服器 context 才有權標記 Google session；CMS、MCP 與其他路由收到原始 context，不能透過 URL 或自帶 `authSource` / role 欄位冒充。舊版路徑判定的標記須重新 Google 登入。
+- Google 驗證與 session 建立直接使用共用 `withGoogleAuth`；CMS cookie 由 Keystone 驗證，授權時重新查詢 User，不能透過 URL 或自帶 `authSource` / role 欄位冒充。Google-only 的前提由啟動檢查、禁用密碼白名單與部署時輪替 secret 共同維持。
 - `/oauth/mcp/authorize` 與 `/oauth/mcp/consent` 僅接受 CMS cookie，明確拒絕 Authorization header，避免 Keystone 的 Bearer 優先行為覆蓋瀏覽器身分。
 - `/mcp` 在建立 Keystone context 前移除傳入的 cookie 與 Authorization，只在專屬 token 驗證器中讀取 Bearer token。驗證成功後才以 DB 中的目前 User 建立操作 context。
 - HTTPS Google callback 對應的 CMS session cookie 明確設定 Secure、HttpOnly、SameSite=Lax。
-- 16 組測試包含真正 Keystone/Iron 的簽章／加密驗證及真正 Google mini-app 路由；Google 外部 token exchange 與 DB 使用替身。驗證過的失敗情境包含錯誤密鑰、竄改／過期 session、偽造 callback/state/nonce、token 類型混用、query/body/header 注入、Bearer 身分覆蓋及舊版來源標記。
+- 16 組測試包含真正 Keystone/Iron 的簽章／加密驗證及真正 Google mini-app 路由；Google 外部 token exchange 與 DB 使用替身。驗證過的失敗情境包含錯誤密鑰、竄改／過期 session、偽造 callback/state/nonce、token 類型混用、query/body/header 注入、Bearer 身分覆蓋、密碼登入封鎖及 secret 輪替後的舊 session 失效。
 
 以上針對程式驗證邊界；沒有檢查正式環境的 secrets、cookie headers 或 LB 設定，也不是已完成線上滲透測試。被竊取的有效 bearer token 在到期／撤銷前仍可能被重放，SESSION_SECRET 洩漏也可能導致 session 偽造；此版本不提供裝置綁定或 DPoP。
