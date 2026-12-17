@@ -9,6 +9,8 @@ import type {
 } from '@keystone-6/core/types'
 
 type ResolveInputHook = ListHooks<BaseListTypeInfo>['resolveInput']
+type AfterOperationHook = ListHooks<BaseListTypeInfo>['afterOperation']
+type AfterOperationArgs = Parameters<NonNullable<AfterOperationHook>>[0]
 
 /**
   add additional fields and hooks into existed list.
@@ -17,8 +19,9 @@ type ResolveInputHook = ListHooks<BaseListTypeInfo>['resolveInput']
 export function addTrackingFields(
   list: ListConfig<BaseListTypeInfo, BaseFields<BaseListTypeInfo>>
 ) {
-  // list's original hooks.resolveInput came from list
+  // list's original hooks came from list
   const originalResolveInput = list.hooks?.resolveInput
+  const originalAfterOperation = list.hooks?.afterOperation
 
   // custom hooks.resolveInput
   const newResolveInput: ResolveInputHook = ({
@@ -31,7 +34,13 @@ export function addTrackingFields(
     fillAtTrackingField(resolvedData, item)
 
     const currentUserId = parseInt(context.session?.itemId)
-    if (!currentUserId) return resolvedData
+    if (!currentUserId) {
+      // Writes without a session must not choose who created or updated the
+      // item, so drop any client supplied value (connect, disconnect, ...).
+      delete resolvedData['createdBy']
+      delete resolvedData['updatedBy']
+      return resolvedData
+    }
 
     fillByTrackingField(currentUserId, resolvedData, item, operation)
     return resolvedData
@@ -77,6 +86,12 @@ export function addTrackingFields(
       originalResolveInput,
       newResolveInput
     ),
+    afterOperation: async (args: AfterOperationArgs) => {
+      logWriteAudit(args)
+      if (typeof originalAfterOperation === 'function') {
+        await originalAfterOperation(args)
+      }
+    },
   }
 
   return list
@@ -161,5 +176,95 @@ function fillAtTrackingField(
     const now = new Date()
     resolvedData['createdAt'] = now
     resolvedData['updatedAt'] = now
+  }
+}
+
+type AuditFile = { field: string; filename: string }
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/**
+ * Stored filenames of the file / image fields being written.
+ * file field: { filename, filesize }; image field: { id, extension, ... },
+ * stored as `${id}.${extension}`.
+ */
+function filesFromResolvedData(resolvedData: Record<string, unknown>) {
+  const files: AuditFile[] = []
+  for (const [field, value] of Object.entries(resolvedData)) {
+    if (!isRecord(value)) continue
+    if (typeof value.filename === 'string' && 'filesize' in value) {
+      files.push({ field, filename: value.filename })
+    } else if (
+      typeof value.id === 'string' &&
+      typeof value.extension === 'string' &&
+      'width' in value
+    ) {
+      files.push({ field, filename: `${value.id}.${value.extension}` })
+    }
+  }
+  return files
+}
+
+/**
+ * Stored filenames of the file / image fields of a deleted item, read from
+ * the database columns `<field>_filename` and `<field>_id` + `<field>_extension`.
+ */
+function filesFromStoredItem(item: Record<string, unknown>) {
+  const files: AuditFile[] = []
+  for (const [key, value] of Object.entries(item)) {
+    if (typeof value !== 'string') continue
+    if (key.endsWith('_filename')) {
+      const field = key.slice(0, -'_filename'.length)
+      if (`${field}_filesize` in item) files.push({ field, filename: value })
+    } else if (key.endsWith('_extension')) {
+      const field = key.slice(0, -'_extension'.length)
+      const id = item[`${field}_id`]
+      if (typeof id === 'string' && `${field}_width` in item) {
+        files.push({ field, filename: `${id}.${value}` })
+      }
+    }
+  }
+  return files
+}
+
+/**
+ * One single-line JSON entry per create / update / delete made with a
+ * session: who (session user id) wrote which item, and the stored filenames
+ * of any file written or removed. Never logs content, request bodies or
+ * headers. Logging must never break the write, so errors are swallowed.
+ */
+function logWriteAudit(args: AfterOperationArgs) {
+  try {
+    const { listKey, operation, context, item, originalItem } = args
+    const userId = context.session?.itemId
+    if (!userId) return
+
+    const target = (operation === 'delete' ? originalItem : item) as
+      | Record<string, unknown>
+      | undefined
+    const files =
+      operation === 'delete'
+        ? isRecord(originalItem)
+          ? filesFromStoredItem(originalItem)
+          : []
+        : isRecord(args.resolvedData)
+        ? filesFromResolvedData(args.resolvedData)
+        : []
+
+    console.log(
+      JSON.stringify({
+        severity: 'INFO',
+        message: '[write-audit]',
+        type: 'write-audit',
+        listKey,
+        operation,
+        itemId: target?.id != null ? String(target.id) : null,
+        userId: String(userId),
+        ...(files.length ? { files } : {}),
+      })
+    )
+  } catch {
+    // ignore: an audit line must never fail the write
   }
 }
