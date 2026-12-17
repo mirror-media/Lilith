@@ -1,5 +1,12 @@
 # @mirrormedia/lilith-core Changelog
 
+## 2026-12-17, Version 3.0.11-beta.16
+
+### Notable Changes
+- `addTrackingFields`: every create / update / delete made with a session writes one single-line JSON log entry with `severity`, `message: "[write-audit]"`, `type: "write-audit"`, `listKey`, `operation`, `itemId` and `userId` (from the session), plus `files` (`[{ field, filename }]`, stored filenames) when a file or image field is written, or removed by a delete
+- the entry carries no content, request body or headers; it is written in `afterOperation`, before the list's own `afterOperation` hook, and a failure to write it does not fail the operation
+- `addTrackingFields`: `createdBy` / `updatedBy` are set from the session only; without a session, input values for both fields are ignored
+
 ## 2026-11-12, Version 3.0.11-beta.14
 
 ### Notable Changes
