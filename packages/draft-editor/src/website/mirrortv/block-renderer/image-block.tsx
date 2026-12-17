@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import styled from 'styled-components'
 import { ContentBlock, ContentState } from 'draft-js'
 
-import MirrorMedia from '@mirrormedia/lilith-draft-renderer/lib/website/mirrormedia'
+import Mirrortv from '@mirrormedia/lilith-draft-renderer/lib/website/mirrortv'
 import {
   ImageSelector,
   ImageEntityWithMeta,
@@ -11,7 +11,7 @@ import {
   ImageSelectorOnChangeFn,
 } from '../selector/image-selector'
 
-const { ImageBlock } = MirrorMedia.blockRenderers
+const { ImageBlock } = Mirrortv.blockRenderers
 
 const ImageBlockWrapper = styled.div`
   img {
@@ -51,6 +51,7 @@ export function ImageEditorBlock(props: ImageBlockProps) {
   const {
     id,
     name,
+    file,
     imageFile,
     resized,
     resizedWebp,
@@ -60,7 +61,8 @@ export function ImageEditorBlock(props: ImageBlockProps) {
   } = entity.getData() as {
     id: string
     name: string
-    imageFile: ImageEntityImageFile
+    file?: ImageEntityImageFile
+    imageFile?: ImageEntityImageFile
     resized: ImageEntityResized
     resizedWebp: ImageEntityResized
     desc: string
@@ -68,8 +70,9 @@ export function ImageEditorBlock(props: ImageBlockProps) {
     alignment: string
   }
 
+  // file(原生) / imageFile(mm-import) 兩種形狀，保留有的那個避免再編輯洗掉尺寸
   const imageWithMeta: ImageEntityWithMeta = {
-    image: { id, name, imageFile, resized, resizedWebp },
+    image: { id, name, file: file ?? imageFile, resized, resizedWebp },
     desc,
     url,
   }
