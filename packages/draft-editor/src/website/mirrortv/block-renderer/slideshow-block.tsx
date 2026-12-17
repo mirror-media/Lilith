@@ -67,7 +67,10 @@ export function SlideshowEditBlock(props: SlideshowBlockProps) {
     <Figure>
       <Image
         src={images?.[0]?.resized?.original}
-        onError={(e) => (e.currentTarget.src = images?.[0]?.imageFile?.url)}
+        onError={(e) =>
+          (e.currentTarget.src =
+            images?.[0]?.file?.url ?? images?.[0]?.imageFile?.url)
+        }
       />
       <SlideshowCount>+{images.length}</SlideshowCount>
     </Figure>
@@ -87,7 +90,7 @@ export function SlideshowEditBlockV2(props: SlideshowBlockProps) {
     image: {
       id: image.id,
       name: image.name,
-      imageFile: image.imageFile,
+      file: image.file ?? image.imageFile,
       resized: image.resized,
       resizedWebp: image.resizedWebp,
     },
@@ -134,7 +137,10 @@ export function SlideshowEditBlockV2(props: SlideshowBlockProps) {
       <Figure>
         <Image
           src={images?.[0]?.resized?.original}
-          onError={(e) => (e.currentTarget.src = images?.[0]?.imageFile?.url)}
+          onError={(e) =>
+            (e.currentTarget.src =
+              images?.[0]?.file?.url ?? images?.[0]?.imageFile?.url)
+          }
         />
         <SlideshowCount>
           <div>+{images.length}</div>
