@@ -148,7 +148,10 @@ export function SlideshowBlock(entity: EntityInstance) {
     <Figure>
       <Image
         src={images?.[0]?.resized?.original}
-        onError={(e) => (e.currentTarget.src = images?.[0]?.imageFile?.url)}
+        onError={(e) =>
+          (e.currentTarget.src =
+            images?.[0]?.file?.url ?? images?.[0]?.imageFile?.url)
+        }
       />
       <SlideshowCount>+{images.length}</SlideshowCount>
     </Figure>
