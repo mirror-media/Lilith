@@ -92,3 +92,9 @@ A1: 如果錯誤訊息與 `@mirrormedia/lilith-core` 有關，可以嘗試先到
 ## Patch
 
 ### 目前使用 patch-package 讓 keystone admin UI (keystone-6/core 5.2.0) 可以在手機版進行編輯，該功能已在 keystone-6/core 5.5.1 新增，日後更新 keystone 板上時可移除。
+
+## MCP（沿用 Google OAuth）
+
+READr 提供可選的 `/mcp` endpoint，包含 22 個文章、圖片、標籤及分類 tools。登入沿用 CMS 的 Google Workspace OAuth；MCP client 使用獨立的短效 access token 與輪替 refresh token，所有內容操作套用 CMS 現有權限。
+
+預設不啟用。設定方式、migration、client 註冊、撤銷與測試請見 [MCP 開發與部署文件](./mcp/README.md)。`gql` / `preview` 模式不會掛載 MCP 或授權端點。

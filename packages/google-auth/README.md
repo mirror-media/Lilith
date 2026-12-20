@@ -39,6 +39,12 @@ Because the mini-app runs before the host's middleware, it sets `X-Robots-Tag: n
 
 The mini-app is constructed when Keystone calls `extendExpressApp`, and throws there (prefix `[google-auth]`) when the options cannot produce a working flow: an empty `clientId`, `clientSecret` or `stateSecret`, a `stateSecret` shorter than 32 characters, an empty `allowedDomains`, or a `callbackUrl` that is not an absolute http(s) URL whose path is usable as an Express route.
 
+### Verified login method (0.3.0)
+
+After the Google callback verifies the token, state, nonce, email and domain, the package starts a Keystone session with `{ listKey: 'User', itemId, authenticationMethod: 'google' }`. This server-written marker is protected by the session signature; it is never copied from request parameters, an existing session, or the User row.
+
+Consumers such as MCP authorization may require `context.session.authenticationMethod === 'google'` after Keystone verifies the session, alongside current User permissions. Keystone password login does not set this marker. An account allowed to use passwords can still use Google login; the marker describes the login that created the session, not an account permission. Older sessions lack the marker and must reauthenticate with Google for features that require it, while remaining valid for ordinary CMS use. Never allow other login paths to copy caller-controlled fields into session data.
+
 ### Low-level API
 
 `createGoogleAuthMiniApp` and `createPasswordLoginBlockPlugin` stay exported for hosts that need to control the mount point themselves. Both edits are required; the wrapper exists so they cannot drift apart. If the host also sets `passwordLoginAllowListField`, the matching `allowListField` on `createPasswordLoginBlockPlugin` is not optional: see the warning in [Allowing service accounts to keep password login](#allowing-service-accounts-to-keep-password-login).

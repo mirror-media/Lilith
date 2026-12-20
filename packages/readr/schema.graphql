@@ -2504,6 +2504,58 @@ input AuthorRelateToOneForCreateInput {
   connect: AuthorWhereUniqueInput
 }
 
+type McpClient {
+  id: ID!
+  name: String
+  clientId: String
+  redirectUris: JSON
+  allowedScopes: JSON
+  isActive: Boolean
+}
+
+input McpClientWhereUniqueInput {
+  id: ID
+  clientId: String
+}
+
+input McpClientWhereInput {
+  AND: [McpClientWhereInput!]
+  OR: [McpClientWhereInput!]
+  NOT: [McpClientWhereInput!]
+  id: IDFilter
+  name: StringFilter
+  clientId: StringFilter
+  isActive: BooleanFilter
+}
+
+input McpClientOrderByInput {
+  id: OrderDirection
+  name: OrderDirection
+  clientId: OrderDirection
+  isActive: OrderDirection
+}
+
+input McpClientUpdateInput {
+  name: String
+  clientId: String
+  redirectUris: JSON
+  allowedScopes: JSON
+  isActive: Boolean
+}
+
+input McpClientUpdateArgs {
+  where: McpClientWhereUniqueInput!
+  data: McpClientUpdateInput!
+}
+
+input McpClientCreateInput {
+  name: String
+  clientId: String
+  redirectUris: JSON
+  allowedScopes: JSON
+  isActive: Boolean
+}
+
 """
 The `JSON` scalar type represents JSON values as specified by [ECMA-404](http://www.ecma-international.org/publications/files/ECMA-ST/ECMA-404.pdf).
 """
@@ -2630,6 +2682,12 @@ type Mutation {
   updateQuotes(data: [QuoteUpdateArgs!]!): [Quote]
   deleteQuote(where: QuoteWhereUniqueInput!): Quote
   deleteQuotes(where: [QuoteWhereUniqueInput!]!): [Quote]
+  createMcpClient(data: McpClientCreateInput!): McpClient
+  createMcpClients(data: [McpClientCreateInput!]!): [McpClient]
+  updateMcpClient(where: McpClientWhereUniqueInput!, data: McpClientUpdateInput!): McpClient
+  updateMcpClients(data: [McpClientUpdateArgs!]!): [McpClient]
+  deleteMcpClient(where: McpClientWhereUniqueInput!): McpClient
+  deleteMcpClients(where: [McpClientWhereUniqueInput!]!): [McpClient]
   endSession: Boolean!
   authenticateUserWithPassword(email: String!, password: String!): UserAuthenticationWithPasswordResult
   createInitialUser(data: CreateInitialUserInput!): UserAuthenticationWithPasswordSuccess!
@@ -2714,6 +2772,9 @@ type Query {
   quotes(where: QuoteWhereInput! = {}, orderBy: [QuoteOrderByInput!]! = [], take: Int, skip: Int! = 0, cursor: QuoteWhereUniqueInput): [Quote!]
   quote(where: QuoteWhereUniqueInput!): Quote
   quotesCount(where: QuoteWhereInput! = {}): Int
+  mcpClients(where: McpClientWhereInput! = {}, orderBy: [McpClientOrderByInput!]! = [], take: Int, skip: Int! = 0, cursor: McpClientWhereUniqueInput): [McpClient!]
+  mcpClient(where: McpClientWhereUniqueInput!): McpClient
+  mcpClientsCount(where: McpClientWhereInput! = {}): Int
   keystone: KeystoneMeta!
   authenticatedItem: AuthenticatedItem
 }

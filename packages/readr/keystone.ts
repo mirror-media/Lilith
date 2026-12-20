@@ -7,6 +7,11 @@ import express, { Request, Response, NextFunction } from 'express'
 import { createAuth } from '@keystone-6/auth'
 import { statelessSessions } from '@keystone-6/core/session'
 import { withGoogleAuth } from '@mirrormedia/lilith-google-auth'
+import { mountReadrMcp } from './mcp'
+import { assertSecureSessionSecret } from './mcp/session'
+import type { CommonContext } from './mcp/auth'
+
+const mcpEnabled = envVar.mcp.enabled && envVar.accessControlStrategy === 'cms'
 
 const { withAuth } = createAuth({
   listKey: 'User',
@@ -23,7 +28,26 @@ const { withAuth } = createAuth({
         },
 })
 
-const session = statelessSessions(appConfig.session)
+const session = statelessSessions({
+  ...appConfig.session,
+  secure: envVar.googleAuth.isEnabled
+    ? envVar.googleAuth.callbackUrl.startsWith('https://')
+    : process.env.NODE_ENV === 'production',
+  sameSite: 'lax',
+})
+if (mcpEnabled && !envVar.googleAuth.isEnabled) {
+  throw new Error('READr MCP requires the CMS Google OAuth configuration')
+}
+
+if (envVar.googleAuth.isEnabled || mcpEnabled) {
+  assertSecureSessionSecret(process.env.SESSION_SECRET)
+}
+
+if (mcpEnabled) {
+  if (new URL(envVar.googleAuth.callbackUrl).origin !== envVar.mcp.issuer) {
+    throw new Error('MCP_ISSUER must match the existing Google callback origin')
+  }
+}
 
 const keystoneConfig = withAuth(
   config({
@@ -68,6 +92,13 @@ const keystoneConfig = withAuth(
         data: { status: 'healthy' },
       },
       extendExpressApp: (app, commonContext) => {
+        if (mcpEnabled) {
+          mountReadrMcp(
+            app,
+            commonContext as unknown as CommonContext,
+            envVar.mcp
+          )
+        }
         // This middleware is available in Express v4.16.0 onwards
         // Set to 50mb because DraftJS Editor playload could be really large
         const jsonBodyParser = express.json({ limit: '50mb' })

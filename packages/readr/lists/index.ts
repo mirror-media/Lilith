@@ -18,6 +18,8 @@ import ProjectNote from './ProjectNote'
 import NoteCategory from './NoteCategory'
 import Award from './Award'
 import PageVariable from './PageVariable'
+import McpClient from './McpClient'
+import McpRecord from './McpRecord'
 import envVar from '../environment-variables'
 
 export const listDefinition = {
@@ -41,6 +43,8 @@ export const listDefinition = {
   ProjectNote,
   NoteCategory,
   Quote,
+  McpClient,
+  McpRecord,
 }
 
 // Enforce read-only access for every READr list, including User's bootstrap
