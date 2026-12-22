@@ -154,7 +154,7 @@ export type ImageEntityResized = {
 export type ImageEntity = {
   id: ID
   name?: string
-  file: {
+  file?: {
     url: string
     width: number
     height: number

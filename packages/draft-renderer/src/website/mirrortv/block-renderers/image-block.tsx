@@ -217,13 +217,16 @@ export function ImageBlock(props: ImageBlockProps) {
     resized,
     url,
     resizedWebp = null,
+    file = {},
     imageFile = {},
     isFirstImage,
   } = entity.getData()
-  //imageFile in possibly a `null`
+  // file(原生) / imageFile(mm-import) 兩種形狀，取有尺寸的那個算 aspect-ratio
+  const dimension =
+    file && file?.width && file?.height ? file : imageFile
   const aspectRatio =
-    imageFile && imageFile?.width && imageFile?.height
-      ? `${imageFile.width} / ${imageFile.height}`
+    dimension && dimension?.width && dimension?.height
+      ? `${dimension.width} / ${dimension.height}`
       : 'inherit'
   const hasDescription = Boolean(desc)
   useEffect(() => {
